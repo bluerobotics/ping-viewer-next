@@ -1,8 +1,8 @@
 import { ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import type { DeviceAgentState, DeviceType } from '../types/common';
-import type { Ping1DSettings } from '../types/ping1d';
-import type { Ping360Settings } from '../types/ping360';
+import type { Ping1DData, Ping1DSettings } from '../types/ping1d';
+import type { Ping360Data, Ping360Settings } from '../types/ping360';
 import type { DeviceManagerRequest } from '../types/requests';
 import type { DeviceResponse } from '../types/responses';
 import type {
@@ -21,6 +21,7 @@ import {
   calculateSamplePeriod,
   calculateTransmitDuration,
 } from '../utils/ping360-utils';
+import { errorMessage } from '../utils/errors';
 
 import { MAX_NUMBER_OF_POINTS, MAX_SAMPLE_PERIOD, MIN_SAMPLE_PERIOD } from '../utils/constants';
 
@@ -32,11 +33,11 @@ export class DeviceAgent implements DeviceAgentState {
 
   isConnected: Ref<boolean> = ref(false);
   messages: Ref<DeviceResponse[]> = ref([]);
-  latestPing360Data = ref(null);
-  latestPing1DData = ref(null);
-  ping360Settings = ref(null);
+  latestPing360Data: Ref<Ping360Data | null> = ref(null);
+  latestPing1DData: Ref<Ping1DData | null> = ref(null);
+  ping360Settings: Ref<Ping360Settings | null> = ref(null);
   polarMode: Ref<string> = ref('full');
-  ping1DSettings = ref(null);
+  ping1DSettings: Ref<Ping1DSettings | null> = ref(null);
   deviceType: Ref<DeviceType> = ref('unknown');
   error: Ref<string | null> = ref(null);
   reconnectAttempts: Ref<number> = ref(0);
@@ -169,7 +170,7 @@ export class DeviceAgent implements DeviceAgentState {
 
         this.parseResponseForSettings(parsedMessage);
       } catch (err) {
-        this.error.value = `Failed to parse message: ${err.message}`;
+        this.error.value = `Failed to parse message: ${errorMessage(err)}`;
       }
     };
 
@@ -312,7 +313,7 @@ export class DeviceAgent implements DeviceAgentState {
       try {
         await this.getPing360Settings(true);
       } catch (error) {
-        this.error.value = `Failed to get current settings: ${error.message}`;
+        this.error.value = `Failed to get current settings: ${errorMessage(error)}`;
         return false;
       }
 
@@ -385,7 +386,7 @@ export class DeviceAgent implements DeviceAgentState {
 
       return true;
     } catch (error) {
-      this.error.value = `Failed to update settings: ${error.message}`;
+      this.error.value = `Failed to update settings: ${errorMessage(error)}`;
       return false;
     }
   }

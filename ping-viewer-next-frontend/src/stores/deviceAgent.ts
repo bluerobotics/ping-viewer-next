@@ -4,6 +4,7 @@ import { ApiService } from '../ping-device/services/api-service';
 import { DeviceAgent } from '../ping-device/services/device-agent';
 export { PolarModeService } from '../ping-device/services/polar-mode-service';
 import type { PingDeviceAPI } from '../ping-device/types/common';
+import type { Ping360Settings } from '../ping-device/types/ping360';
 import type { DeviceSelection } from '../ping-device/types/requests';
 import {
   MAX_NUMBER_OF_POINTS,
@@ -15,6 +16,7 @@ import {
   SAMPLE_PERIOD_TICK_DURATION,
 } from '../ping-device/utils/constants';
 import { type DeviceSlot, deviceKey } from '../ping-device/utils/device-slot';
+import { errorMessage } from '../ping-device/utils/errors';
 import {
   calculateRange,
   calculateSamplePeriod,
@@ -218,7 +220,7 @@ export const usePingDeviceStore = defineStore('pingDevice', () => {
       return agent.getPing360Settings(forceUpdate);
     };
 
-    const setSettings = async (settings) => {
+    const setSettings = async (settings: Partial<Ping360Settings>) => {
       try {
         const response = await apiService.setPing360Settings(device, settings);
 
@@ -254,7 +256,7 @@ export const usePingDeviceStore = defineStore('pingDevice', () => {
         return !!response;
       } catch (error) {
         console.error('Error starting Ping360 scan:', error);
-        agent.error.value = `Failed to start scan: ${error.message}`;
+        agent.error.value = `Failed to start scan: ${errorMessage(error)}`;
         return false;
       }
     };
@@ -265,7 +267,7 @@ export const usePingDeviceStore = defineStore('pingDevice', () => {
         return !!response;
       } catch (error) {
         console.error('Error stopping Ping360 scan:', error);
-        agent.error.value = `Failed to stop scan: ${error.message}`;
+        agent.error.value = `Failed to stop scan: ${errorMessage(error)}`;
         return false;
       }
     };
