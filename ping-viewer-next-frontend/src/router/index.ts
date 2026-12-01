@@ -6,6 +6,7 @@
 
 import { setupLayouts } from 'virtual:generated-layouts';
 // Composables
+import type { RouteLocationRaw } from 'vue-router';
 import { createRouter, createWebHistory } from 'vue-router/auto';
 import { routes } from 'vue-router/auto-routes';
 
@@ -17,13 +18,14 @@ const router = createRouter({
 
 router.beforeEach((to, from, next) => {
   if (!to.path.endsWith('/') && to.path.length > 1) {
-    const { hash, params, query } = to;
-    return next({
+    // The trailing slash is added to the path itself, which already carries the params, so passing
+    // them again would be ignored
+    const location: RouteLocationRaw = {
       path: `${to.path}/`,
-      hash,
-      params,
-      query,
-    });
+      hash: to.hash,
+      query: to.query,
+    };
+    return next(location);
   }
   next();
 });
