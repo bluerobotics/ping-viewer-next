@@ -22,11 +22,7 @@ export class ApiService {
     this.serverUrl = url;
   }
 
-  async sendHttpRequest(
-    moduleCommand: string,
-    module: string,
-    payload: Record<string, unknown>
-  ): Promise<unknown> {
+  async sendHttpRequest(moduleCommand: string, module: string, payload: object): Promise<unknown> {
     try {
       const response = await fetch(`http://${this.serverUrl}/${module}/request`, {
         method: 'POST',
