@@ -1,17 +1,50 @@
-import { deviceKey } from '@/ping-device/utils/device-slot';
+import type { Ref } from 'vue';
 import { onMounted, onUnmounted, ref } from 'vue';
+import type { RecordingStatus } from '@/ping-device/types/common';
+import { deviceKey } from '@/ping-device/utils/device-slot';
+
+export type RecordingMessage = RecordingStatus & { RecordingStatus?: RecordingStatus };
+
+export type RecordingListener = (message?: RecordingMessage) => void;
+
+export interface RecordingConnectionStatus {
+  isConnected: boolean;
+  readyState: number | undefined;
+  url: string | null;
+  listenerCount: number;
+}
+
+export interface RecordingWebSocketManager {
+  connect: (url: string) => void;
+  disconnect: () => void;
+  addListener: (listener: RecordingListener) => void;
+  removeListener: (listener: RecordingListener) => void;
+  getConnectionStatus: () => RecordingConnectionStatus;
+}
 
 // WebSocket manager singleton
-const createWebSocketManager = () => {
-  let ws = null;
-  let reconnectTimeout = null;
+const createWebSocketManager = (): RecordingWebSocketManager => {
+  let ws: WebSocket | null = null;
+  let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
   const maxReconnectAttempts = 5;
-  const listeners = new Set();
-  let currentUrl = null;
+  const listeners = new Set<RecordingListener>();
+  let currentUrl: string | null = null;
   let isConnected = false;
 
-  const connect = (url) => {
+  const notifyListeners = (message?: RecordingMessage): void => {
+    for (const listener of listeners) {
+      if (typeof listener === 'function') {
+        try {
+          listener(message);
+        } catch (err) {
+          console.error('Error in listener:', err);
+        }
+      }
+    }
+  };
+
+  const connect = (url: string): void => {
     if (ws?.readyState === WebSocket.OPEN) {
       return;
     }
@@ -23,8 +56,7 @@ const createWebSocketManager = () => {
 
     try {
       currentUrl = url;
-      // Fix the WebSocket URL construction
-      let wsUrl;
+      let wsUrl: string;
       if (url.startsWith('http://') || url.startsWith('https://')) {
         const urlObj = new URL(url);
         const wsProtocol = urlObj.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -34,63 +66,37 @@ const createWebSocketManager = () => {
         wsUrl = `ws://${url}/ws/recording`;
       }
 
-      ws = new WebSocket(wsUrl);
+      const socket = new WebSocket(wsUrl);
+      ws = socket;
 
-      ws.onopen = () => {
+      socket.onopen = () => {
         reconnectAttempts = 0;
         isConnected = true;
-
-        // Notify all listeners that connection is established
-        for (const listener of listeners) {
-          if (typeof listener === 'function') {
-            try {
-              listener();
-            } catch (err) {
-              console.error('Error in listener:', err);
-            }
-          }
-        }
+        notifyListeners();
       };
 
-      ws.onmessage = (event) => {
+      socket.onmessage = (event: MessageEvent<string>) => {
         try {
-          const data = JSON.parse(event.data);
-          for (const listener of listeners) {
-            if (typeof listener === 'function') {
-              try {
-                listener(data);
-              } catch (err) {
-                console.error('Error in listener:', err);
-              }
-            }
-          }
+          notifyListeners(JSON.parse(event.data) as RecordingMessage);
         } catch (err) {
           console.error('Error parsing WebSocket message:', err);
         }
       };
 
-      ws.onerror = (event) => {
+      socket.onerror = (event) => {
         console.error('WebSocket error:', event);
         isConnected = false;
       };
 
-      ws.onclose = (event) => {
+      socket.onclose = () => {
         isConnected = false;
-
-        for (const listener of listeners) {
-          if (typeof listener === 'function') {
-            try {
-              listener();
-            } catch (err) {
-              console.error('Error in listener:', err);
-            }
-          }
-        }
+        notifyListeners();
 
         if (listeners.size > 0 && reconnectAttempts < maxReconnectAttempts && currentUrl) {
+          const urlToReconnect = currentUrl;
           reconnectTimeout = setTimeout(() => {
             reconnectAttempts++;
-            connect(currentUrl);
+            connect(urlToReconnect);
           }, 5000);
         } else if (reconnectAttempts >= maxReconnectAttempts) {
           console.error('Max reconnection attempts reached. Giving up.');
@@ -102,7 +108,7 @@ const createWebSocketManager = () => {
     }
   };
 
-  const disconnect = () => {
+  const disconnect = (): void => {
     if (ws) {
       ws.close();
       ws = null;
@@ -118,7 +124,7 @@ const createWebSocketManager = () => {
     reconnectAttempts = 0;
   };
 
-  const addListener = (listener) => {
+  const addListener = (listener: RecordingListener): void => {
     if (typeof listener !== 'function') {
       console.error('Listener must be a function');
       return;
@@ -131,8 +137,8 @@ const createWebSocketManager = () => {
     }
   };
 
-  const removeListener = (listener) => {
-    const wasRemoved = listeners.delete(listener);
+  const removeListener = (listener: RecordingListener): void => {
+    listeners.delete(listener);
 
     // Only disconnect if there are no more listeners
     if (listeners.size === 0) {
@@ -140,7 +146,7 @@ const createWebSocketManager = () => {
     }
   };
 
-  const getConnectionStatus = () => {
+  const getConnectionStatus = (): RecordingConnectionStatus => {
     return {
       isConnected,
       readyState: ws?.readyState,
@@ -161,18 +167,29 @@ const createWebSocketManager = () => {
 // Create a single instance of the WebSocket manager
 const wsManager = createWebSocketManager();
 
-export function useRecordingSessions(serverUrl, wsManagerInstance = wsManager) {
-  const recordingSessions = ref(new Map());
-  const isConnected = ref(false);
-  const error = ref(null);
+export interface RecordingSessions {
+  isDeviceRecording: (deviceId: string) => boolean;
+  getRecordingSession: (deviceId: string) => RecordingStatus | undefined;
+  recordingSessions: Ref<Map<string, RecordingStatus>>;
+  isConnected: Ref<boolean>;
+  error: Ref<string | null>;
+}
 
-  const fetchInitialRecordingStatuses = async () => {
+export function useRecordingSessions(
+  serverUrl: string,
+  wsManagerInstance: RecordingWebSocketManager = wsManager
+): RecordingSessions {
+  const recordingSessions = ref(new Map<string, RecordingStatus>());
+  const isConnected = ref(false);
+  const error = ref<string | null>(null);
+
+  const fetchInitialRecordingStatuses = async (): Promise<void> => {
     try {
       const response = await fetch(`${serverUrl}/v1/recordings_manager/list`);
       if (!response.ok) {
         throw new Error('Failed to fetch recording statuses');
       }
-      const data = await response.json();
+      const data = (await response.json()) as { AllRecordingStatus?: RecordingStatus[] };
       if (data.AllRecordingStatus) {
         for (const session of data.AllRecordingStatus) {
           recordingSessions.value.set(deviceKey(session), session);
@@ -184,12 +201,12 @@ export function useRecordingSessions(serverUrl, wsManagerInstance = wsManager) {
     }
   };
 
-  const isDeviceRecording = (deviceId) => {
+  const isDeviceRecording = (deviceId: string): boolean => {
     const session = recordingSessions.value.get(deviceId);
     return session?.is_active || false;
   };
 
-  const getRecordingSession = (deviceId) => {
+  const getRecordingSession = (deviceId: string): RecordingStatus | undefined => {
     return recordingSessions.value.get(deviceId);
   };
 
