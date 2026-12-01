@@ -1,7 +1,7 @@
 /**
- * main.js
+ * main.ts
  *
- * Bootstraps Vuetify and other plugins then mounts the App`
+ * Bootstraps Vuetify and other plugins then mounts the App
  */
 
 // Tailwind should be loaded before
