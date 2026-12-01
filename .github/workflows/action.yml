@@ -83,6 +83,9 @@ jobs:
       - name: Lint check
         run: npx biome lint
 
+      - name: Type check
+        run: npm run typecheck
+
       - name: Build project
         run: npm run build
 
